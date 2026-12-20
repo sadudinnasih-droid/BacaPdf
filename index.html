@@ -409,6 +409,29 @@
         .wave-bar:nth-child(3) { animation-delay: 0.3s; }
         .wave-bar:nth-child(4) { animation-delay: 0.45s; }
 
+        /* Sorotan kata TTS: hanya latar sorotan, tanpa mengubah format tulisan sama sekali */
+        .tts-word {
+            display: inline;
+            color: inherit;
+            font-family: inherit;
+            font-size: inherit;
+            font-style: inherit;
+            font-weight: inherit;
+            letter-spacing: inherit;
+            word-spacing: inherit;
+            line-height: inherit;
+            padding: 0;
+            margin: 0;
+            border: 0;
+            background-color: transparent;
+            border-radius: 0.2em;
+            -webkit-box-decoration-break: clone;
+            box-decoration-break: clone;
+        }
+        .tts-word.tts-active { background-color: rgba(13, 148, 136, 0.5); }
+        .theme-night .tts-word.tts-active { background-color: rgba(13, 148, 136, 0.5); }
+        .theme-contrast .tts-word.tts-active { background-color: rgba(13, 148, 136, 0.5); }
+
         /* Mobile Bottom Sheet Drawer */
         @media (max-width: 1023px) {
             #companionDrawer {
@@ -1173,9 +1196,9 @@
                                         </div>
 
                                         <div class="flex items-center gap-1.5 shrink-0">
-                                            <button id="ttsSpeakBtn" title="Dengarkan (TTS)" class="w-8 h-8 inline-flex items-center justify-center rounded-xl app-subtle border hover:border-teal-500 text-xs font-semibold text-main transition active:scale-95">
+                                            <button id="ttsSpeakBtn" title="Dengarkan (TTS)" class="relative w-8 h-8 inline-flex items-center justify-center rounded-xl app-subtle border hover:border-teal-500 text-xs font-semibold text-main transition active:scale-95">
                                                 <i id="ttsIcon" data-lucide="volume-2" class="w-3.5 h-3.5 text-teal-600"></i>
-                                                <div id="ttsWave" class="hidden items-end gap-0.5 h-3">
+                                                <div id="ttsWave" class="hidden absolute inset-0 m-auto w-4 h-3 items-end justify-center gap-0.5 pointer-events-none">
                                                     <span class="wave-bar w-0.5 h-full bg-teal-600 rounded-full"></span>
                                                     <span class="wave-bar w-0.5 h-full bg-teal-600 rounded-full"></span>
                                                     <span class="wave-bar w-0.5 h-full bg-teal-600 rounded-full"></span>
@@ -1772,6 +1795,10 @@
                     <button type="button" id="testTtsArabicBtn" class="py-2 px-3 rounded-xl app-card border hover:border-teal-500 text-xs font-bold text-teal-600 inline-flex items-center justify-center gap-1.5 transition active:scale-95">
                         <i data-lucide="play" class="w-3.5 h-3.5"></i>
                         <span>Tes Arab</span>
+                    </button>
+                    <button type="button" id="testTtsEnglishBtn" class="py-2 px-3 rounded-xl app-card border hover:border-teal-500 text-xs font-bold text-teal-600 inline-flex items-center justify-center gap-1.5 transition active:scale-95">
+                        <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                        <span>Tes Inggris</span>
                     </button>
                 </div>
 
@@ -2509,7 +2536,7 @@
             (availableFreeTtsVoices || []).forEach(v => {
                 const o = document.createElement('option');
                 o.value = v.name;
-                const langTag = v.lang === 'ar' ? 'Arab' : 'Indonesia';
+                const langTag = v.lang === 'ar' ? 'Arab' : v.lang === 'en' ? 'Inggris' : 'Indonesia';
                 const offTag = v.offline ? 'Offline' : 'Online';
                 o.textContent = `${langTag} • ${v.locale} (${offTag}) — ${v.name}`;
                 sel.appendChild(o);
@@ -5007,7 +5034,7 @@
 
             document.getElementById('cleanResultView').innerHTML = translated
                 .split(/\n+/).filter(Boolean)
-                .map(p => `<p dir="${isArTrans ? 'rtl' : 'ltr'}">${escapeHtml(p)}</p>`)
+                .map(p => `<p class="tts-translate-text" dir="${isArTrans ? 'rtl' : 'ltr'}">${escapeHtml(p)}</p>`)
                 .join('');
 
             const splitParas = (text) => {
@@ -5027,7 +5054,7 @@
                 }
                 if (t) {
                     const tDir = isArabicText(t) ? 'rtl' : 'ltr';
-                    compareHtml += `<div dir="${tDir}" data-dir="${tDir}" class="compare-trans-block"><p dir="${tDir}" class="reading-typography-target text-main">${escapeHtml(t)}</p></div>`;
+                    compareHtml += `<div dir="${tDir}" data-dir="${tDir}" class="compare-trans-block"><p dir="${tDir}" class="reading-typography-target text-main tts-translate-text">${escapeHtml(t)}</p></div>`;
                 }
             }
             document.getElementById('compareResultView').innerHTML = compareHtml;
@@ -7289,6 +7316,11 @@ ${numbered}`
             state.isCompareMode = !state.isCompareMode;
             document.getElementById('cleanResultView').classList.toggle('hidden', state.isCompareMode);
             document.getElementById('compareResultView').classList.toggle('hidden', !state.isCompareMode);
+            // Bila TTS sedang membaca hasil terjemahan, pindahkan sorotan ke tampilan
+            // yang sedang terlihat (mode bandingkan / normal) pada kata yang sama.
+            if (typeof ttsMigrateSessionToActiveView === 'function') {
+                ttsMigrateSessionToActiveView();
+            }
         });
 
         document.getElementById('copyResultBtn').addEventListener('click', () => {
@@ -7343,13 +7375,17 @@ ${numbered}`
                 if (!ev) return;
                 if (ev.state === 'start') {
                     setTtsPlayingUi(true);
+                    if (ttsNativeChunkHook) ttsNativeChunkHook('start', ev);
                 } else if (ev.state === 'done' || ev.state === 'stopped') {
-                    setTtsPlayingUi(false);
+                    if (!ttsNativeChunkHook) setTtsPlayingUi(false);
+                    if (ttsNativeChunkHook && ev.state === 'done') ttsNativeChunkHook('done', ev);
                 } else if (ev.state === 'missing_data') {
                     setTtsPlayingUi(false);
+                    if (ttsNativeChunkHook) ttsNativeChunkHook('error', ev);
                     showToast(ev.message || 'Paket suara belum terpasang. Unduh di Pengaturan Voice.', true);
                 } else if (ev.state === 'error') {
                     setTtsPlayingUi(false);
+                    if (ttsNativeChunkHook) ttsNativeChunkHook('error', ev);
                     showToast(ev.message || 'Gagal memutar suara perangkat.', true);
                 }
             });
@@ -7373,7 +7409,7 @@ ${numbered}`
             const hasLatin = /[A-Za-zÀ-ÖØ-öø-ÿ]/.test(text);
 
             if (hasArabic && !hasLatin) return [{ text, lang: 'ar-SA' }];
-            if (!hasArabic) return [{ text, lang: 'id-ID' }];
+            if (!hasArabic) return [{ text, lang: ttsLatinLangOfText(text) }];
 
             // Teks campuran: pisahkan run Arab vs Latin/Indonesia berurutan
             const rawParts = text.match(/([\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF][\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF\s\u0660-\u0669.,،؛:؟!«»\-]*|[^\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+)/g) || [text];
@@ -7381,7 +7417,7 @@ ${numbered}`
             for (const part of rawParts) {
                 const trimmed = part.trim();
                 if (!trimmed) continue;
-                const lang = arabicChar.test(trimmed) ? 'ar-SA' : 'id-ID';
+                const lang = arabicChar.test(trimmed) ? 'ar-SA' : ttsLatinLangOfText(trimmed);
                 const prev = segments[segments.length - 1];
                 if (prev && prev.lang === lang) {
                     prev.text += ' ' + trimmed;
@@ -7413,6 +7449,7 @@ ${numbered}`
         }
 
         function stopTtsPlayback() {
+            ttsStopWordSession();
             ttsRequestId++;
             setTtsPlayingUi(false);
             const plugin = getNativeTtsPlugin();
@@ -7426,17 +7463,17 @@ ${numbered}`
 
         function isTtsPlaying() {
             const browserPlaying = ('speechSynthesis' in window) && window.speechSynthesis.speaking;
-            return ttsActive || browserPlaying;
+            return Boolean(ttsWordSession) || ttsActive || browserPlaying;
         }
 
         function loadBrowserVoices() {
             if (!('speechSynthesis' in window)) return [];
             const all = window.speechSynthesis.getVoices() || [];
             availableFreeTtsVoices = all
-                .filter(v => /^(id|in|ar)/i.test(v.lang || ''))
+                .filter(v => /^(id|in|ar|en)/i.test(v.lang || ''))
                 .map(v => ({
                     name: v.name,
-                    lang: /^ar/i.test(v.lang || '') ? 'ar' : 'id',
+                    lang: ttsVoiceFamily(v.lang),
                     locale: v.lang || '',
                     offline: Boolean(v.localService),
                     raw: v
@@ -7453,15 +7490,21 @@ ${numbered}`
             });
         }
 
+        function ttsVoiceFamily(langTag) {
+            if (/^ar/i.test(langTag || '')) return 'ar';
+            if (/^en/i.test(langTag || '')) return 'en';
+            return 'id';
+        }
+
         function pickBrowserVoice(langCode, preferredName) {
             const list = loadBrowserVoices();
-            const isAr = /^ar/i.test(langCode);
-            const wanted = list.filter(v => v.lang === (isAr ? 'ar' : 'id'));
+            const fam = ttsVoiceFamily(langCode);
+            const wanted = list.filter(v => v.lang === fam);
             if (preferredName && preferredName !== 'auto') {
                 const match = wanted.find(v => v.name === preferredName);
                 if (match) return match.raw;
             }
-            const exact = wanted.find(v => isAr ? /^ar-sa/i.test(v.locale) : /^(id|in)-id/i.test(v.locale));
+            const exact = wanted.find(v => fam === 'ar' ? /^ar-sa/i.test(v.locale) : fam === 'en' ? /^en-us/i.test(v.locale) : /^(id|in)-id/i.test(v.locale));
             return (exact || wanted[0] || {}).raw || null;
         }
 
@@ -7497,6 +7540,622 @@ ${numbered}`
                 window.speechSynthesis.speak(u);
             };
             playNext();
+        }
+
+        // ---------------------------------------------------------------------
+        // SOROTAN KATA TTS: pembacaan per frasa/kalimat agar intonasi dan jeda alami.
+        // Di browser, kata yang disorot mengikuti event boundary (posisi karakter);
+        // bila mesin tidak mengirim event itu, posisi diperkirakan lalu disinkronkan ulang.
+        // Plugin Android tetap satu kata per ucapan agar sorotannya akurat.
+        // Span kata tidak mengubah font, ukuran, tebal, jarak, atau warna teks.
+        // ---------------------------------------------------------------------
+        const TTS_ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+        const TTS_SPEAKABLE_RE = /[\p{L}\p{N}]/u;
+        let ttsWordSession = null;
+        let ttsSessionSeq = 0;
+        let ttsNativeChunkHook = null;
+        let ttsAutoAdvanceToken = 0;
+
+        function ttsIsSpeakableToken(txt) {
+            return TTS_SPEAKABLE_RE.test(String(txt || ''));
+        }
+
+        function ttsUnwrapWords(root) {
+            if (!root) return;
+            const spans = root.querySelectorAll('.tts-word');
+            if (!spans.length) return;
+            spans.forEach(el => el.replaceWith(document.createTextNode(el.textContent)));
+            root.normalize();
+        }
+
+        function ttsClearActiveVisual() {
+            document.querySelectorAll('.tts-word.tts-active').forEach(el => el.classList.remove('tts-active'));
+        }
+
+        function ttsUnwrapAll() {
+            document.querySelectorAll('#cleanResultView, #compareResultView, .epub-page-text').forEach(root => {
+                if (root.querySelector('.tts-word')) ttsUnwrapWords(root);
+            });
+            ttsClearActiveVisual();
+        }
+
+        function ttsWrapWords(root) {
+            if (!root) return [];
+            ttsUnwrapWords(root);
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            const textNodes = [];
+            while (walker.nextNode()) textNodes.push(walker.currentNode);
+            const words = [];
+            textNodes.forEach(node => {
+                const value = node.nodeValue || '';
+                if (!value.trim()) return;
+                const parts = value.split(/(\s+)/);
+                const frag = document.createDocumentFragment();
+                let madeSpan = false;
+                parts.forEach(part => {
+                    if (!part) return;
+                    if (/^\s+$/.test(part) || !ttsIsSpeakableToken(part)) {
+                        frag.appendChild(document.createTextNode(part));
+                        return;
+                    }
+                    const span = document.createElement('span');
+                    span.className = 'tts-word';
+                    span.textContent = part;
+                    frag.appendChild(span);
+                    words.push(span);
+                    madeSpan = true;
+                });
+                if (madeSpan) node.parentNode.replaceChild(frag, node);
+            });
+            return words;
+        }
+
+        function ttsSetActive(sess, idx) {
+            if (!sess || sess !== ttsWordSession) return;
+            if (idx < 0 || idx >= sess.words.length) return;
+            if (sess.activeIdx !== idx) {
+                if (sess.words[sess.activeIdx]) sess.words[sess.activeIdx].classList.remove('tts-active');
+                sess.activeIdx = idx;
+                sess.words[idx].classList.add('tts-active');
+            }
+            ttsKeepLineAtTop(sess, sess.words[idx]);
+        }
+
+        // Baris kata yang sedang dibaca selalu ditempel di bagian paling atas
+        // area gulir; halaman naik sendiri mengikuti kata yang disorot.
+        function ttsKeepLineAtTop(sess, el, force = false) {
+            const sc = sess && sess.scrollEl;
+            if (!sc || !el || !el.isConnected) return;
+            const rect = el.getBoundingClientRect();
+            if (!rect || (rect.width === 0 && rect.height === 0)) return;
+            const scRect = sc.getBoundingClientRect();
+            if (scRect.height <= 0) return;
+            const contentTop = rect.top - scRect.top + sc.scrollTop;
+            const sameLine = !force && sess.lastLineTop !== null && Math.abs(contentTop - sess.lastLineTop) <= 4;
+            const offsetFromTop = rect.top - scRect.top;
+            if (sameLine && offsetFromTop >= -2 && offsetFromTop <= 30) return;
+            sess.lastLineTop = contentTop;
+            const topPad = 6;
+            const maxScroll = Math.max(0, sc.scrollHeight - sc.clientHeight);
+            const target = Math.min(maxScroll, Math.max(0, contentTop - topPad));
+            if (Math.abs(sc.scrollTop - target) < 1) return;
+            if (typeof sc.scrollTo === 'function') {
+                sc.scrollTo({ top: target, behavior: 'smooth' });
+            } else {
+                sc.scrollTop = target;
+            }
+        }
+
+        function ttsCancelSpeech() {
+            ttsNativeChunkHook = null;
+            const plugin = getNativeTtsPlugin();
+            if (plugin) { try { plugin.stop(); } catch (_) {} }
+            if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (_) {} }
+        }
+
+        function ttsFailSession(sess, msg) {
+            if (sess !== ttsWordSession) return;
+            ttsStopWordSession();
+            showToast(msg, true);
+        }
+
+        function ttsEndSession(sess) {
+            if (sess !== ttsWordSession) return;
+            sess.playSeq++;
+            if (sess.words[sess.activeIdx]) sess.words[sess.activeIdx].classList.remove('tts-active');
+            ttsWordSession = null;
+            ttsNativeChunkHook = null;
+            ttsUnwrapAll();
+            setTtsPlayingUi(false);
+        }
+
+        function ttsStopWordSession() {
+            ttsAutoAdvanceToken++;
+            const sess = ttsWordSession;
+            if (sess) {
+                sess.playSeq++;
+                sess.finishing = true;
+                ttsWordSession = null;
+            }
+            ttsCancelSpeech();
+            ttsUnwrapAll();
+            setTtsPlayingUi(false);
+        }
+
+        const TTS_LATIN_RE = /[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF]/;
+        // Daftar kata fungsi untuk menebak bahasa teks Latin (Inggris vs Indonesia)
+        const TTS_EN_WORDS = new Set(['the','and','of','is','are','was','were','to','in','that','with','for','this','it','on','be','as','by','at','from','or','an','which','have','has','not','but','they','their','its','we','you','he','she']);
+        const TTS_ID_WORDS = new Set(['yang','dan','di','ke','dari','itu','dengan','untuk','ini','dalam','adalah','pada','tidak','akan','oleh','atau','sebagai','juga','dapat','bisa','karena','para','dia','kami','saya','mereka','telah','sudah','ada','hal']);
+        const ttsRootLangCache = new WeakMap();
+
+        function ttsNormWord(text) {
+            return String(text || '').toLowerCase().replace(/^[^a-z\u00C0-\u00FF]+|[^a-z\u00C0-\u00FF]+$/g, '');
+        }
+
+        // Tebak Inggris atau Indonesia dari seluruh teks Latin (kata terbanyak menang, seri = Indonesia)
+        function ttsLatinLangOfText(text) {
+            let en = 0, id = 0;
+            String(text || '').toLowerCase().split(/[^a-z\u00C0-\u00FF]+/).forEach(w => {
+                if (TTS_EN_WORDS.has(w)) en++;
+                else if (TTS_ID_WORDS.has(w)) id++;
+            });
+            return en > id ? 'en-US' : 'id-ID';
+        }
+
+        function ttsRootLatinLang(block) {
+            if (!block) return 'id-ID';
+            const text = block.textContent || '';
+            const cached = ttsRootLangCache.get(block);
+            if (cached && cached.len === text.length) return cached.lang;
+            const lang = ttsLatinLangOfText(text);
+            ttsRootLangCache.set(block, { len: text.length, lang });
+            return lang;
+        }
+
+        function ttsLangForToken(el, text) {
+            if (TTS_ARABIC_RE.test(text)) return 'ar-SA';
+            const block = el && el.closest ? el.closest('.tts-translate-text, .epub-page-text, p') : null;
+            if (TTS_LATIN_RE.test(text)) {
+                const w = ttsNormWord(text);
+                if (TTS_EN_WORDS.has(w)) return 'en-US';
+                if (TTS_ID_WORDS.has(w)) return 'id-ID';
+                return ttsRootLatinLang(block);
+            }
+            const holder = el && el.closest ? el.closest('[dir]') : null;
+            if (holder && String(holder.getAttribute('dir') || '').toLowerCase() === 'rtl') return 'ar-SA';
+            return ttsRootLatinLang(block);
+        }
+
+        // Potongan ucapan browser dibatasi panjangnya agar perkiraan posisi kata tetap akurat
+        const TTS_CHUNK_MAX_CHARS = 180;
+        const TTS_EST_CHARS_PER_SEC = 14; // perkiraan cadangan saat mesin tidak mengirim event boundary
+        let ttsLiveUtterance = null; // menjaga referensi agar onend tidak hilang dibersihkan browser
+
+        // Indeks kata (dalam potongan) yang memuat posisi karakter tertentu
+        function ttsPartIndexAt(chunk, charIndex) {
+            const parts = chunk.parts;
+            let lo = 0, hi = parts.length - 1, found = 0;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (parts[mid].start <= charIndex) { found = mid; lo = mid + 1; }
+                else hi = mid - 1;
+            }
+            return found;
+        }
+
+        // Gabungkan beberapa kata berurutan (satu kalimat atau frasa) menjadi satu ucapan
+        function ttsBuildChunk(sess, startIdx) {
+            const first = sess.words[startIdx];
+            const lang = ttsLangForToken(first, String(first.textContent || '').trim());
+            const rootOf = (el) => sess.roots.findIndex(r => r && r.contains(el));
+            const root0 = rootOf(first);
+            const parts = [];
+            let len = 0;
+            for (let k = startIdx; k < sess.words.length; k++) {
+                const el = sess.words[k];
+                if (!el.isConnected) break;
+                const t = String(el.textContent || '').trim();
+                if (!t) break;
+                if (parts.length) {
+                    if (ttsLangForToken(el, t) !== lang) break;
+                    if (rootOf(el) !== root0) break;
+                    if (len + t.length > TTS_CHUNK_MAX_CHARS) break;
+                }
+                parts.push({ idx: k, start: len, text: t });
+                len += t.length + 1;
+                if (/[.!?;:…]$/.test(t)) break;
+            }
+            return {
+                text: parts.map(p => p.text).join(' '),
+                lang,
+                parts,
+                nextIdx: parts.length ? parts[parts.length - 1].idx + 1 : startIdx + 1
+            };
+        }
+
+        // Ucapkan satu kata lewat plugin Android (belum ada event posisi, jadi satu kata per ucapan)
+        function ttsSpeakNativeWord(sess, targetIdx, plugin) {
+            const el = sess.words[targetIdx];
+            const text = String(el.textContent || '').trim();
+            if (!text) { ttsSpeakWordAt(sess, targetIdx + 1); return; }
+
+            const seq = ++sess.playSeq;
+            const isCurrent = () => sess === ttsWordSession && sess.playSeq === seq && !sess.finishing;
+            const lang = ttsLangForToken(el, text);
+
+            setTtsPlayingUi(true);
+            ttsSetActive(sess, targetIdx);
+
+            bindNativeTtsListener();
+            ttsNativeChunkHook = (st) => {
+                if (!isCurrent()) return;
+                if (st === 'start') {
+                    setTtsPlayingUi(true);
+                    ttsSetActive(sess, targetIdx);
+                } else if (st === 'done') {
+                    if (isCurrent()) ttsSpeakWordAt(sess, targetIdx + 1);
+                } else if (st === 'error') {
+                    if (isCurrent()) ttsStopWordSession();
+                }
+            };
+            Promise.resolve(plugin.speak({
+                segments: [{ text, lang }],
+                rate: state.ttsRate || 1,
+                pitch: state.ttsPitch || 1,
+                voiceName: state.ttsVoice && state.ttsVoice !== 'auto' ? state.ttsVoice : ''
+            })).catch(err => {
+                if (isCurrent()) ttsFailSession(sess, `TTS Android gagal: ${err?.message || err}`);
+            });
+        }
+
+        // Ucapkan satu frasa/kalimat di browser; sorotan mengikuti kata yang sedang diucapkan
+        function ttsSpeakBrowserChunk(sess, startIdx) {
+            const chunk = ttsBuildChunk(sess, startIdx);
+            if (!chunk.parts.length) { ttsSpeakWordAt(sess, startIdx + 1); return; }
+            if (!('speechSynthesis' in window)) { ttsFailSession(sess, 'TTS tidak tersedia di browser ini.'); return; }
+
+            const seq = ++sess.playSeq;
+            const isCurrent = () => sess === ttsWordSession && sess.playSeq === seq && !sess.finishing;
+
+            setTtsPlayingUi(true);
+            ttsSetActive(sess, chunk.parts[0].idx);
+
+            const u = new SpeechSynthesisUtterance(chunk.text);
+            u.lang = chunk.lang;
+            u.rate = state.ttsRate || 1;
+            u.pitch = state.ttsPitch || 1;
+            const voice = pickBrowserVoice(chunk.lang, state.ttsVoice);
+            if (voice) u.voice = voice;
+
+            const perMs = (TTS_EST_CHARS_PER_SEC * (state.ttsRate || 1)) / 1000;
+            let anchorChar = 0;
+            let anchorTime = 0;
+            let lastPart = -1;
+            let timer = null;
+            let endGuard = null;
+            let advanced = false;
+
+            const stopTimer = () => { if (timer) { clearInterval(timer); timer = null; } };
+            const showChar = (ci) => {
+                const pi = ttsPartIndexAt(chunk, Math.max(0, Math.min(ci, chunk.text.length - 1)));
+                if (pi !== lastPart) {
+                    lastPart = pi;
+                    ttsSetActive(sess, chunk.parts[pi].idx);
+                }
+            };
+            const advance = () => {
+                if (advanced) return;
+                advanced = true;
+                stopTimer();
+                if (endGuard) clearTimeout(endGuard);
+                if (!isCurrent()) return;
+                ttsSpeakWordAt(sess, chunk.nextIdx);
+            };
+
+            u.onstart = () => {
+                if (!isCurrent()) return;
+                setTtsPlayingUi(true);
+                anchorChar = 0;
+                anchorTime = performance.now();
+                showChar(0);
+                stopTimer();
+                // Perkiraan posisi di antara event boundary; event asli selalu menimpa perkiraan ini
+                timer = setInterval(() => {
+                    if (!isCurrent()) { stopTimer(); return; }
+                    showChar(anchorChar + (performance.now() - anchorTime) * perMs);
+                }, 60);
+                const est = (chunk.text.length * 250) / Math.max(0.5, state.ttsRate || 1) + 4000;
+                endGuard = setTimeout(() => {
+                    if (!isCurrent()) return;
+                    try { if (window.speechSynthesis.speaking) window.speechSynthesis.cancel(); } catch (_) {}
+                    advance();
+                }, est);
+            };
+            u.onboundary = (ev) => {
+                if (!isCurrent()) return;
+                if (ev && ev.name && ev.name !== 'word') return;
+                anchorChar = ev && typeof ev.charIndex === 'number' ? ev.charIndex : anchorChar;
+                anchorTime = performance.now();
+                showChar(anchorChar);
+            };
+            u.onend = () => advance();
+            u.onerror = (ev) => {
+                if (!isCurrent()) { stopTimer(); return; }
+                const errName = ev?.error || '';
+                if (errName === 'interrupted' || errName === 'canceled') { stopTimer(); return; }
+                if (errName === 'not-allowed' || errName === 'language-unavailable' || errName === 'voice-unavailable') {
+                    stopTimer();
+                    ttsFailSession(sess, `Suara browser untuk ${chunk.lang} gagal diputar.`);
+                    return;
+                }
+                advance();
+            };
+
+            ttsLiveUtterance = u;
+            try {
+                window.speechSynthesis.speak(u);
+            } catch (err) {
+                stopTimer();
+                ttsFailSession(sess, `TTS browser gagal: ${err?.message || err}`);
+            }
+        }
+
+        // Titik masuk pembacaan: Android per kata, browser per frasa/kalimat
+        function ttsSpeakWordAt(sess, idx) {
+            if (!sess || sess !== ttsWordSession || sess.finishing) return;
+            // Bila tampilan hasil diganti/ditutup saat TTS berjalan, hentikan dengan rapi.
+            if (!sess.roots.some(r => r && r.isConnected)) { ttsStopWordSession(); return; }
+            let targetIdx = idx;
+            while (targetIdx < sess.words.length && !sess.words[targetIdx].isConnected) targetIdx++;
+            if (targetIdx >= sess.words.length) { ttsFinishReading(sess); return; }
+
+            const plugin = getNativeTtsPlugin();
+            if (plugin) { ttsSpeakNativeWord(sess, targetIdx, plugin); return; }
+            ttsSpeakBrowserChunk(sess, targetIdx);
+        }
+
+        function ttsGetActiveTranslationRoots() {
+            const id = state.isCompareMode ? 'compareResultView' : 'cleanResultView';
+            const container = document.getElementById(id);
+            if (!container) return [];
+            const marked = Array.from(container.querySelectorAll('.tts-translate-text'));
+            if (marked.length) return marked;
+            return Array.from(container.querySelectorAll('p'));
+        }
+
+        function ttsStartWordSession(rootOrRoots, opts = {}) {
+            if (ttsWordSession) ttsStopWordSession();
+            ttsAutoAdvanceToken++;
+            const roots = (Array.isArray(rootOrRoots) ? rootOrRoots : [rootOrRoots]).filter(Boolean);
+            const words = [];
+            roots.forEach(root => {
+                ttsUnwrapWords(root);
+                words.push(...ttsWrapWords(root));
+            });
+            if (!words.length) {
+                ttsUnwrapAll();
+                setTtsPlayingUi(false);
+                showToast('Belum ada teks untuk dibacakan.', true);
+                return false;
+            }
+            const sess = {
+                id: ++ttsSessionSeq,
+                roots,
+                words,
+                scrollEl: opts.scrollEl || null,
+                autoAdvance: opts.autoAdvance !== false,
+                kind: opts.kind || 'reader',
+                startPage: opts.page || state.currentPage,
+                activeIdx: -1,
+                lastLineTop: null,
+                playSeq: 0,
+                migrateToken: 0,
+                finishing: false
+            };
+            ttsWordSession = sess;
+            setTtsPlayingUi(true);
+            ttsSpeakWordAt(sess, 0);
+            return true;
+        }
+
+        function ttsStartTranslationSession(opts = {}) {
+            const roots = ttsGetActiveTranslationRoots();
+            if (!roots.length || !roots.some(r => (r.textContent || '').trim())) {
+                if (!opts.silent) showToast('Belum ada teks untuk dibacakan.', true);
+                return false;
+            }
+            return ttsStartWordSession(roots, {
+                scrollEl: opts.scrollEl || document.getElementById('translateScrollArea'),
+                autoAdvance: opts.autoAdvance !== false,
+                kind: 'translation',
+                page: opts.page || state.lastResultPage || state.currentPage
+            }) !== false;
+        }
+
+        // Saat tombol Bandingkan ditekan ketika TTS aktif: pindahkan sesi ke teks
+        // terjemahan yang sekarang terlihat, pertahankan kata yang sedang dibaca,
+        // lalu gulirkan barisnya tepat ke paling atas.
+        function ttsMigrateSessionToActiveView() {
+            const sess = ttsWordSession;
+            if (!sess || sess.kind !== 'translation') return;
+            const resumeIdx = Math.max(0, sess.activeIdx);
+            const roots = ttsGetActiveTranslationRoots();
+            if (!roots.length || !roots.some(r => (r.textContent || '').trim())) {
+                ttsStopWordSession();
+                showToast('Teks terjemahan belum siap dibacakan.', true);
+                return;
+            }
+            const myToken = ++sess.migrateToken;
+            sess.playSeq++;
+            ttsCancelSpeech();
+            ttsClearActiveVisual();
+
+            const words = [];
+            roots.forEach(root => {
+                ttsUnwrapWords(root);
+                words.push(...ttsWrapWords(root));
+            });
+            if (!words.length) {
+                ttsStopWordSession();
+                return;
+            }
+            sess.roots = roots;
+            sess.words = words;
+            sess.activeIdx = -1;
+            sess.lastLineTop = null;
+            sess.finishing = false;
+            const targetIdx = Math.min(resumeIdx, words.length - 1);
+            requestAnimationFrame(() => {
+                if (sess !== ttsWordSession || sess.migrateToken !== myToken || sess.finishing) return;
+                ttsSpeakWordAt(sess, targetIdx);
+            });
+        }
+
+        // Halaman selesai dibaca → otomatis lanjut ke halaman berikutnya
+        function ttsFinishReading(sess) {
+            if (!sess || sess !== ttsWordSession || sess.finishing) return;
+            sess.finishing = true;
+            if (sess.words[sess.activeIdx]) sess.words[sess.activeIdx].classList.remove('tts-active');
+
+            if (!sess.autoAdvance) { ttsEndSession(sess); return; }
+
+            if (sess.kind === 'reader') {
+                if (!isTextBookOpen()) { ttsEndSession(sess); return; }
+                const delta = state.readerSettings.textDirection === 'rtl' ? -1 : 1;
+                const nextPage = (sess.startPage || state.currentPage) + delta;
+                if (nextPage < 1 || nextPage > state.totalPages) {
+                    ttsEndSession(sess);
+                    showToast('Bacaan halaman terakhir selesai.');
+                    return;
+                }
+                const token = ++ttsAutoAdvanceToken;
+                const scrollEl = sess.scrollEl;
+                ttsEndSession(sess);
+                (async () => {
+                    try {
+                        await jumpToPage(nextPage, false);
+                        if (token !== ttsAutoAdvanceToken) return;
+                        const slot = document.querySelector(`.pdf-page-slot[data-page="${nextPage}"]`);
+                        if (!slot) return;
+                        if (state.pageRenderedMap.get(nextPage) !== 'done') renderTextPageSlot(nextPage, slot);
+                        const root = slot.querySelector('.epub-page-text');
+                        if (!root) return;
+                        await new Promise(res => requestAnimationFrame(res));
+                        if (token !== ttsAutoAdvanceToken) return;
+                        ttsStartWordSession(root, {
+                            scrollEl,
+                            autoAdvance: true,
+                            kind: 'reader',
+                            page: nextPage
+                        });
+                    } catch (err) {
+                        if (token === ttsAutoAdvanceToken) {
+                            showToast(`Gagal melanjutkan halaman: ${err?.message || err}`, true);
+                        }
+                    }
+                })();
+                return;
+            }
+
+            const basePage = sess.startPage || state.lastResultPage || state.currentPage;
+            const nextPage = basePage + 1;
+            if (!hasOpenDocument() || nextPage > state.totalPages) {
+                const wasLast = nextPage > state.totalPages;
+                ttsEndSession(sess);
+                if (wasLast) showToast('Bacaan halaman terakhir selesai.');
+                return;
+            }
+            const token = ++ttsAutoAdvanceToken;
+            const scrollEl = sess.scrollEl;
+            ttsEndSession(sess);
+            ttsAdvanceTranslationPageForTts(nextPage, scrollEl, token);
+        }
+
+        async function ttsAdvanceTranslationPageForTts(nextPage, scrollEl, token) {
+            let loadingShown = false;
+            try {
+                setTtsPlayingUi(true);
+                await jumpToPage(nextPage, false);
+                if (token !== ttsAutoAdvanceToken) return;
+
+                const lang = document.getElementById('targetLangSelect').value;
+                const key = manualCacheKey(nextPage, lang);
+                let result = state.manualCache.get(key);
+                if (!result) {
+                    setTranslationLoading(true, `Menyiapkan terjemahan Hal ${nextPage}...`);
+                    loadingShown = true;
+                    result = await obtainManualTranslation(nextPage);
+                    if (token !== ttsAutoAdvanceToken) return;
+                    setTranslationLoading(false);
+                    loadingShown = false;
+                }
+
+                state.autoPrefetch = true;
+                showTranslationOutput(result.orig, result.trans, result.badge, null, result.model, {
+                    pageNum: nextPage,
+                    resultType: 'page',
+                    scrollToTop: false
+                });
+                if (token !== ttsAutoAdvanceToken) return;
+
+                const started = ttsStartTranslationSession({
+                    autoAdvance: true,
+                    scrollEl,
+                    page: nextPage
+                });
+                if (!started) {
+                    setTtsPlayingUi(false);
+                    return;
+                }
+                queueBackgroundTranslate(nextPage + 1);
+            } catch (err) {
+                if (token === ttsAutoAdvanceToken) {
+                    setTtsPlayingUi(false);
+                    showToast(`Gagal melanjutkan bacaan: ${err?.message || err}`, true);
+                }
+            } finally {
+                if (loadingShown) setTranslationLoading(false);
+                if (token !== ttsAutoAdvanceToken && !ttsWordSession) setTtsPlayingUi(false);
+            }
+        }
+
+        // Tombol di panel terjemahan: baca hasil terjemahan dengan sorotan.
+        // Di mode Bandingkan tetap membaca teks terjemahan yang terlihat.
+        function ttsToggleTranslation() {
+            if (ttsWordSession || isTtsPlaying()) { ttsStopWordSession(); return; }
+            if (!state.lastTranslatedText) {
+                showToast('Belum ada teks untuk dibacakan.', true);
+                return;
+            }
+            const isPageResult = state.lastResultType === 'page' || state.lastResultType === 'ocr';
+            ttsStartTranslationSession({
+                autoAdvance: isPageResult,
+                page: state.lastResultPage || state.currentPage
+            });
+        }
+
+        // Tombol header: baca halaman buku teks dengan sorotan dan pindah halaman otomatis
+        function ttsToggleReader() {
+            if (ttsWordSession || isTtsPlaying()) { ttsStopWordSession(); return; }
+            if (!isTextBookOpen()) {
+                if (state.lastTranslatedText && state.lastResultPage === state.currentPage) {
+                    const isPageResult = state.lastResultType === 'page' || state.lastResultType === 'ocr';
+                    if (ttsStartTranslationSession({ autoAdvance: isPageResult, page: state.currentPage })) return;
+                }
+                speakText(state.lastTranslatedText || state.pageTextCache.get(state.currentPage) || '');
+                return;
+            }
+            const slot = document.querySelector(`.pdf-page-slot[data-page="${state.currentPage}"]`);
+            if (!slot) { showToast('Halaman belum siap.', true); return; }
+            if (state.pageRenderedMap.get(state.currentPage) !== 'done') renderTextPageSlot(state.currentPage, slot);
+            const root = slot.querySelector('.epub-page-text');
+            if (!root) { showToast('Belum ada teks untuk dibacakan.', true); return; }
+            ttsStartWordSession(root, {
+                scrollEl: document.getElementById('pdfReaderViewport'),
+                autoAdvance: true,
+                kind: 'reader',
+                page: state.currentPage
+            });
         }
 
         async function speakText(text, options = {}) {
@@ -7580,9 +8239,9 @@ ${numbered}`
             }
         }
 
-        document.getElementById('ttsSpeakBtn').addEventListener('click', () => speakText(state.lastTranslatedText));
+        document.getElementById('ttsSpeakBtn').addEventListener('click', () => ttsToggleTranslation());
         document.getElementById('readerHeaderTtsBtn').addEventListener('click', () => {
-            speakText(state.lastTranslatedText || state.pageTextCache.get(state.currentPage) || '');
+            ttsToggleReader();
         });
 
         document.getElementById('libraryTimerShortcutBtn').addEventListener('click', async () => {
@@ -7908,6 +8567,9 @@ ${numbered}`
         }
         document.getElementById('testTtsVoiceBtn').addEventListener('click', () => {
             testSampleVoice('Ini contoh suara gratis bahasa Indonesia di BacaPDF.');
+        });
+        document.getElementById('testTtsEnglishBtn')?.addEventListener('click', () => {
+            testSampleVoice('This is a sample of the free English voice in BacaPDF.');
         });
         document.getElementById('testTtsArabicBtn')?.addEventListener('click', () => {
             testSampleVoice('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ. هَذَا اخْتِبَارُ الصَّوْتِ الْعَرَبِيِّ.');
