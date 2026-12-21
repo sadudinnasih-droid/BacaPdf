@@ -1355,6 +1355,9 @@
                         </div>
                     </div>
 
+                    <!-- Laporan Tanggal, Lama Baca, Status Target Harian & Riwayat Buku (Otomatis) -->
+                    <div id="readingDailyReportContainer" class="space-y-4"></div>
+
                     <!-- Jadwal Baca -->
                     <div class="app-card border rounded-3xl p-4 shadow-sm space-y-3">
                         <div class="flex items-center justify-between">
@@ -6753,9 +6756,9 @@ ${numbered}`
         });
 
         // =====================================================================
-        // 9. PENGHITUNG WAKTU BACA & JADWAL BACA
+        // 9. PENGHITUNG WAKTU BACA OTOMATIS, RIWAYAT LENGKAP & JADWAL BACA
         // =====================================================================
-        const STATS_KEY = 'bacapdf_pro_stats_v1';
+        const STATS_KEY = 'bacapdf_pro_stats_v2';
         const SCHED_KEY = 'bacapdf_pro_sched_v1';
         const RING_CIRC = 326.73;
 
@@ -6777,6 +6780,22 @@ ${numbered}`
             } catch (e) {}
         }
 
+        function formatTanggalIndo(dateKey) {
+            const [y, m, d] = String(dateKey).split('-').map(Number);
+            const dt = new Date(y, (m || 1) - 1, d || 1);
+            return dt.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+        }
+
+        function formatDurasiRingkas(totalSeconds) {
+            const s = Math.max(0, Math.floor(totalSeconds));
+            const h = Math.floor(s / 3600);
+            const m = Math.floor((s % 3600) / 60);
+            const d = s % 60;
+            if (h > 0) return `${h}j ${m}m`;
+            if (m > 0) return `${m}m ${d}d`;
+            return `${d} dtk`;
+        }
+
         const readingTracker = {
             mode: 'stopwatch',
             isRunning: false,
@@ -6785,18 +6804,39 @@ ${numbered}`
             focusTargetSeconds: 25 * 60,
             focusRemainingSeconds: 25 * 60,
             activeSchedId: null,
-            stats: { dailyGoalMins: 30, logs: {}, streak: 1, lastDate: '' },
+            currentSessionBookId: null,
+            currentSessionBookTitle: '',
+            currentSessionStartPage: 1,
+            currentSessionLastPage: 1,
+            currentSessionStartedAt: null,
+            stats: {
+                dailyGoalMins: 30,
+                logs: {},
+                history: [],
+                streak: 0,
+                lastDate: ''
+            },
             schedules: [],
 
-            todayKey() {
+            todayKey(offsetDays = 0) {
                 const d = new Date();
+                if (offsetDays) d.setDate(d.getDate() + offsetDays);
                 return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
             },
 
             init() {
                 try {
-                    const st = localStorage.getItem(STATS_KEY);
-                    if (st) this.stats = { ...this.stats, ...JSON.parse(st) };
+                    const st = localStorage.getItem(STATS_KEY) || localStorage.getItem('bacapdf_pro_stats_v1');
+                    if (st) {
+                        const parsed = JSON.parse(st);
+                        this.stats = {
+                            dailyGoalMins: parsed.dailyGoalMins || 30,
+                            logs: parsed.logs || {},
+                            history: Array.isArray(parsed.history) ? parsed.history : [],
+                            streak: parsed.streak || 0,
+                            lastDate: parsed.lastDate || ''
+                        };
+                    }
                     const today = this.todayKey();
                     if (!this.stats.logs[today]) this.stats.logs[today] = { seconds: 0, sessions: 0 };
 
@@ -6811,10 +6851,51 @@ ${numbered}`
                     }
                 } catch (e) {}
 
-                document.getElementById('schedDateInput').value = this.todayKey();
+                const schedDate = document.getElementById('schedDateInput');
+                if (schedDate) schedDate.value = this.todayKey();
+                this.recalcStreak();
                 this.renderStats();
+                this.renderDailyReportAndHistory();
                 this.renderSchedules();
                 this.updateDisplays();
+                this.bindAutoStopListeners();
+            },
+
+            bindAutoStopListeners() {
+                document.addEventListener('visibilitychange', () => {
+                    if (document.hidden && this.isRunning) {
+                        this.stopAndAutoSave('Aplikasi diminimalkan');
+                    }
+                });
+                window.addEventListener('pagehide', () => {
+                    if (this.isRunning) this.stopAndAutoSave('Keluar dari aplikasi');
+                });
+                window.addEventListener('beforeunload', () => {
+                    if (this.isRunning) this.stopAndAutoSave('Halaman ditutup');
+                });
+            },
+
+            persistStats() {
+                try {
+                    localStorage.setItem(STATS_KEY, JSON.stringify(this.stats));
+                } catch (_) {}
+            },
+
+            recalcStreak() {
+                const goalSec = (this.stats.dailyGoalMins || 30) * 60;
+                let streak = 0;
+                for (let i = 0; i < 365; i++) {
+                    const key = this.todayKey(-i);
+                    const sec = this.stats.logs[key]?.seconds || 0;
+                    if (sec >= goalSec) {
+                        streak++;
+                    } else if (i === 0) {
+                        continue;
+                    } else {
+                        break;
+                    }
+                }
+                this.stats.streak = streak;
             },
 
             formatHMS(sec) {
@@ -6835,6 +6916,9 @@ ${numbered}`
                 if (this.isRunning) return;
                 if (this.mode === 'focus' && this.focusRemainingSeconds <= 0) {
                     this.focusRemainingSeconds = this.focusTargetSeconds;
+                }
+                if (!this.currentSessionStartedAt) {
+                    this.currentSessionStartedAt = Date.now();
                 }
                 this.isRunning = true;
                 this.syncIcons();
@@ -6864,17 +6948,88 @@ ${numbered}`
                 this.elapsedSeconds = 0;
                 this.focusRemainingSeconds = this.focusTargetSeconds;
                 this.activeSchedId = null;
+                this.currentSessionStartedAt = null;
                 this.updateDisplays();
             },
 
-            saveSession(fromComplete = false) {
-                const secs = fromComplete ? this.focusTargetSeconds : this.elapsedSeconds;
-                if (secs < 10) return showToast('Baca minimal 10 detik sebelum menyimpan.', true);
+            onBookOpened(book) {
+                if (this.isRunning && this.elapsedSeconds >= 5 && this.currentSessionBookId !== book.id) {
+                    this.stopAndAutoSave('Ganti buku');
+                }
+                this.currentSessionBookId = book.id;
+                this.currentSessionBookTitle = book.title || 'Buku Tanpa Judul';
+                this.currentSessionStartPage = book.currentPage || 1;
+                this.currentSessionLastPage = book.currentPage || 1;
+                this.currentSessionStartedAt = Date.now();
+                this.elapsedSeconds = 0;
+
+                const sub = document.getElementById('activeSessionSubtitle');
+                if (sub) sub.textContent = `Otomatis ON • ${this.currentSessionBookTitle}`;
+
+                this.onPageChanged(book.currentPage || 1);
+                this.start();
+            },
+
+            onPageChanged(p) {
+                if (this.isRunning || this.currentSessionBookId) {
+                    this.currentSessionLastPage = p;
+                }
+                if (!state.totalPages) return;
+                const left = Math.max(0, state.totalPages - p);
+                const estEl = document.getElementById('statEstRemaining');
+                const leftEl = document.getElementById('statPagesLeftLabel');
+                if (estEl) estEl.textContent = left === 0 ? 'Selesai' : `±${Math.max(1, Math.round(left * 1.8))} mnt`;
+                if (leftEl) leftEl.textContent = `Sisa ${left} hal`;
+            },
+
+            stopAndAutoSave(reason = 'Sesi selesai') {
+                const secs = this.elapsedSeconds;
+                this.pause();
+                if (secs >= 5) {
+                    this._commitSession(secs, reason);
+                }
+                this.elapsedSeconds = 0;
+                this.focusRemainingSeconds = this.focusTargetSeconds;
+                this.currentSessionStartedAt = null;
+                this.updateDisplays();
+                this.renderStats();
+                this.renderDailyReportAndHistory();
+            },
+
+            _commitSession(secs, note = '') {
                 const today = this.todayKey();
                 if (!this.stats.logs[today]) this.stats.logs[today] = { seconds: 0, sessions: 0 };
                 this.stats.logs[today].seconds += secs;
                 this.stats.logs[today].sessions += 1;
-                localStorage.setItem(STATS_KEY, JSON.stringify(this.stats));
+                this.stats.lastDate = today;
+
+                const endDt = new Date();
+                const startDt = new Date(this.currentSessionStartedAt || (endDt.getTime() - secs * 1000));
+                const pad = n => String(n).padStart(2, '0');
+
+                const entry = {
+                    id: 'log-' + Date.now(),
+                    date: today,
+                    startTime: `${pad(startDt.getHours())}:${pad(startDt.getMinutes())}`,
+                    endTime: `${pad(endDt.getHours())}:${pad(endDt.getMinutes())}`,
+                    bookId: this.currentSessionBookId || state.currentBook?.id || 'bebas',
+                    bookTitle: this.currentSessionBookTitle || state.currentBook?.title || 'Sesi Membaca Bebas',
+                    startPage: this.currentSessionStartPage || 1,
+                    endPage: this.currentSessionLastPage || state.currentPage || 1,
+                    durationSeconds: secs,
+                    note
+                };
+                this.stats.history.unshift(entry);
+                if (this.stats.history.length > 200) this.stats.history = this.stats.history.slice(0, 200);
+
+                this.recalcStreak();
+                this.persistStats();
+            },
+
+            saveSession(fromComplete = false) {
+                const secs = fromComplete ? this.focusTargetSeconds : this.elapsedSeconds;
+                if (secs < 5) return showToast('Baca minimal 5 detik sebelum menyimpan.', true);
+                this._commitSession(secs, fromComplete ? 'Fokus selesai' : 'Disimpan manual');
 
                 if (this.activeSchedId) {
                     const item = this.schedules.find(x => x.id === this.activeSchedId);
@@ -6886,41 +7041,36 @@ ${numbered}`
                 }
                 this.elapsedSeconds = 0;
                 this.focusRemainingSeconds = this.focusTargetSeconds;
+                this.currentSessionStartedAt = Date.now();
                 this.updateDisplays();
                 this.renderStats();
-                if (!fromComplete) showToast(`+${Math.max(1, Math.round(secs / 60))} menit baca disimpan!`);
+                this.renderDailyReportAndHistory();
+                if (!fromComplete) showToast(`+${formatDurasiRingkas(secs)} baca tersimpan!`);
             },
 
             syncIcons() {
                 const iconName = this.isRunning ? 'pause' : 'play';
-                document.getElementById('readerMiniTimerIcon').setAttribute('data-lucide', iconName);
-                document.getElementById('timerStartIcon').setAttribute('data-lucide', iconName);
-                document.getElementById('timerStartLabel').textContent = this.isRunning ? 'Jeda' : 'Mulai';
-                lucide.createIcons();
+                document.getElementById('readerMiniTimerIcon')?.setAttribute('data-lucide', iconName);
+                document.getElementById('timerStartIcon')?.setAttribute('data-lucide', iconName);
+                const lbl = document.getElementById('timerStartLabel');
+                if (lbl) lbl.textContent = this.isRunning ? 'Jeda' : 'Mulai';
+                if (typeof lucide !== 'undefined') lucide.createIcons();
             },
 
             updateDisplays() {
                 const sec = this.mode === 'focus' ? this.focusRemainingSeconds : this.elapsedSeconds;
-                document.getElementById('ringTimerDisplay').textContent = this.formatHMS(sec);
-                document.getElementById('readerMiniTimerOpen').textContent = this.formatMMSS(sec);
-                document.getElementById('libraryMiniTimerText').textContent = this.formatMMSS(sec);
+                const rDisp = document.getElementById('ringTimerDisplay');
+                const mOpen = document.getElementById('readerMiniTimerOpen');
+                const lMini = document.getElementById('libraryMiniTimerText');
+                if (rDisp) rDisp.textContent = this.formatHMS(sec);
+                if (mOpen) mOpen.textContent = this.formatMMSS(sec);
+                if (lMini) lMini.textContent = this.formatMMSS(sec);
 
                 const ratio = this.mode === 'focus'
                     ? (this.focusTargetSeconds > 0 ? this.focusRemainingSeconds / this.focusTargetSeconds : 0)
                     : ((this.elapsedSeconds % 3600) / 3600);
-                document.getElementById('timerProgressRing').style.strokeDashoffset = RING_CIRC * (1 - ratio);
-            },
-
-            onBookOpened(book) {
-                document.getElementById('activeSessionSubtitle').textContent = book.title;
-                this.onPageChanged(book.currentPage || 1);
-            },
-
-            onPageChanged(p) {
-                if (!state.totalPages) return;
-                const left = Math.max(0, state.totalPages - p);
-                document.getElementById('statEstRemaining').textContent = left === 0 ? 'Selesai' : `±${Math.max(1, Math.round(left * 1.8))} mnt`;
-                document.getElementById('statPagesLeftLabel').textContent = `Sisa ${left} hal`;
+                const ring = document.getElementById('timerProgressRing');
+                if (ring) ring.style.strokeDashoffset = RING_CIRC * (1 - ratio);
             },
 
             renderStats() {
@@ -6932,7 +7082,7 @@ ${numbered}`
                 document.getElementById('statTodayMins').textContent = mins;
                 document.getElementById('statGoalMins').textContent = goal;
                 document.getElementById('dailyGoalBar').style.width = `${pct}%`;
-                document.getElementById('statStreakCount').textContent = this.stats.streak || 1;
+                document.getElementById('statStreakCount').textContent = this.stats.streak || 0;
                 document.getElementById('statSessionsCount').textContent = log.sessions;
 
                 document.getElementById('shelfTodayMins').textContent = mins;
@@ -6940,13 +7090,95 @@ ${numbered}`
                 document.getElementById('shelfGoalBar').style.width = `${pct}%`;
             },
 
+            renderDailyReportAndHistory() {
+                const box = document.getElementById('readingDailyReportContainer');
+                if (!box) return;
+
+                const goalMins = this.stats.dailyGoalMins || 30;
+                const goalSecs = goalMins * 60;
+                const dateKeys = Object.keys(this.stats.logs || {}).sort((a, b) => b.localeCompare(a)).slice(0, 7);
+                const today = this.todayKey();
+                if (!dateKeys.includes(today)) dateKeys.unshift(today);
+
+                const dailyCardsHtml = dateKeys.map(dk => {
+                    const sec = this.stats.logs[dk]?.seconds || 0;
+                    const sess = this.stats.logs[dk]?.sessions || 0;
+                    const pct = Math.min(100, Math.round((sec / goalSecs) * 100));
+                    const met = sec >= goalSecs;
+                    const labelHari = dk === today ? `Hari Ini (${formatTanggalIndo(dk)})` : formatTanggalIndo(dk);
+
+                    return `
+                        <div class="rounded-2xl p-3 border ${met ? 'border-emerald-500/40 bg-emerald-500/10' : 'app-subtle border-inherit'} space-y-1.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <div class="text-xs font-bold text-main truncate">${labelHari}</div>
+                                    <div class="text-[10px] text-dim">${sess} sesi • ${formatDurasiRingkas(sec)} / ${goalMins}m</div>
+                                </div>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${met ? 'bg-emerald-600 text-white' : 'bg-amber-500/20 text-amber-600'}">
+                                    ${met ? '✓ Tercapai' : `${pct}%`}
+                                </span>
+                            </div>
+                            <div class="w-full h-1.5 rounded-full bg-slate-300/40 overflow-hidden">
+                                <div class="h-full rounded-full transition-all ${met ? 'bg-emerald-500' : 'bg-teal-500'}" style="width:${pct}%"></div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                const historyItems = (this.stats.history || []).slice(0, 15);
+                const historyHtml = historyItems.length === 0
+                    ? `<div class="text-[11px] text-dim text-center py-4">Belum ada riwayat sesi. Buka buku lalu baca untuk mencatat otomatis.</div>`
+                    : historyItems.map(h => `
+                        <div class="app-subtle border rounded-2xl p-2.5 flex items-start justify-between gap-2">
+                            <div class="min-w-0 space-y-0.5">
+                                <div class="text-xs font-bold text-main truncate">${escapeHtml(h.bookTitle)}</div>
+                                <div class="text-[10px] text-dim flex flex-wrap items-center gap-x-2">
+                                    <span>${formatTanggalIndo(h.date)} • ${h.startTime}–${h.endTime}</span>
+                                    <span class="text-teal-600 font-semibold">Hal ${h.startPage} → ${h.endPage}</span>
+                                </div>
+                            </div>
+                            <span class="px-2 py-0.5 rounded-lg bg-teal-600/15 text-teal-600 font-mono text-[10px] font-bold shrink-0">
+                                ${formatDurasiRingkas(h.durationSeconds)}
+                            </span>
+                        </div>
+                    `).join('');
+
+                box.innerHTML = `
+                    <div class="app-card border rounded-3xl p-4 shadow-sm space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-bold text-main flex items-center gap-1.5">
+                                <i data-lucide="bar-chart-3" class="w-4 h-4 text-teal-600"></i>
+                                <span>Laporan Tanggal & Target Harian</span>
+                            </h3>
+                            <span class="text-[10px] font-bold text-dim">Target: ${goalMins} mnt/hari</span>
+                        </div>
+                        <div class="space-y-2">${dailyCardsHtml}</div>
+                    </div>
+
+                    <div class="app-card border rounded-3xl p-4 shadow-sm space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-bold text-main flex items-center gap-1.5">
+                                <i data-lucide="history" class="w-4 h-4 text-teal-600"></i>
+                                <span>Riwayat Sesi Baca (Otomatis)</span>
+                            </h3>
+                            <span class="text-[10px] text-dim">${(this.stats.history || []).length} sesi</span>
+                        </div>
+                        <div class="space-y-2 max-h-60 overflow-y-auto">${historyHtml}</div>
+                    </div>
+                `;
+                if (typeof lucide !== 'undefined') lucide.createIcons();
+            },
+
             renderSchedules() {
                 const container = document.getElementById('scheduleListContainer');
+                if (!container) return;
                 container.innerHTML = '';
                 const pending = this.schedules.filter(s => !s.done).length;
                 const badge = document.getElementById('scheduleCountBadge');
-                badge.textContent = pending;
-                badge.classList.toggle('hidden', pending === 0);
+                if (badge) {
+                    badge.textContent = pending;
+                    badge.classList.toggle('hidden', pending === 0);
+                }
 
                 this.schedules.forEach(item => {
                     const row = document.createElement('div');
@@ -6963,7 +7195,7 @@ ${numbered}`
                     `;
                     container.appendChild(row);
                 });
-                lucide.createIcons();
+                if (typeof lucide !== 'undefined') lucide.createIcons();
 
                 container.querySelectorAll('[data-start-sc]').forEach(btn => {
                     btn.addEventListener('click', () => {
@@ -8796,6 +9028,139 @@ ${numbered}`
         syncFullscreenButtonsUi();
         readingTracker.init();
         initLibrary();
+    
+        // =====================================================================
+        // REVISI: TTS GRATIS PERANGKAT (INDONESIA, ARAB & INGGRIS) + AUTO-SAVE
+        // =====================================================================
+        function detectTextLang(text) {
+            const s = String(text || '').trim();
+            if (!s) return 'id';
+            if (/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(s)) return 'ar';
+            const enWords = (s.match(/\b(the|and|is|are|was|were|have|has|had|that|this|with|from|for|not|but|you|your|they|their|which|when|what|there|been|will|would|could|should|about|into|over|after|also|more|some|such|than|then|very|just|only|even|because|while|through)\b/gi) || []).length;
+            const idWords = (s.match(/\b(yang|dan|di|ke|dari|ini|itu|dengan|untuk|pada|adalah|tidak|bisa|akan|juga|dalam|sebagai|oleh|atau|karena|jika|sudah|belum|hanya|sangat|lebih|kita|kami|mereka|anda|kamu|saya)\b/gi) || []).length;
+            if (enWords >= 2 && enWords > idWords) return 'en';
+            const targetLang = document.getElementById('targetLangSelect')?.value || '';
+            if (targetLang.toLowerCase().includes('english') && idWords === 0) return 'en';
+            return 'id';
+        }
+
+        function loadFreeTtsVoices() {
+            if (!('speechSynthesis' in window)) return [];
+            const raw = window.speechSynthesis.getVoices() || [];
+            availableFreeTtsVoices = raw
+                .filter(v => /^(id|in|ar|en)/i.test(v.lang))
+                .map(v => {
+                    const lc = v.lang.toLowerCase();
+                    let lang = 'id';
+                    if (lc.startsWith('ar')) lang = 'ar';
+                    else if (lc.startsWith('en')) lang = 'en';
+                    return {
+                        name: v.name,
+                        locale: v.lang,
+                        lang,
+                        offline: Boolean(v.localService),
+                        ref: v
+                    };
+                });
+            if (typeof fillTtsVoiceSelect === 'function') fillTtsVoiceSelect(state.ttsVoice);
+            return availableFreeTtsVoices;
+        }
+
+        if ('speechSynthesis' in window) {
+            loadFreeTtsVoices();
+            window.speechSynthesis.onvoiceschanged = loadFreeTtsVoices;
+        }
+
+        function pickBestVoiceForLang(langCode) {
+            if (!availableFreeTtsVoices.length) loadFreeTtsVoices();
+            if (state.ttsVoice && state.ttsVoice !== DEFAULT_TTS_VOICE) {
+                const chosen = availableFreeTtsVoices.find(v => v.name === state.ttsVoice && v.lang === langCode);
+                if (chosen) return chosen.ref;
+            }
+            const candidates = availableFreeTtsVoices.filter(v => v.lang === langCode);
+            if (!candidates.length) return null;
+            const preferred = candidates.find(v => v.offline && /google|samantha|daniel|natural|female|male/i.test(v.name));
+            return (preferred || candidates[0]).ref;
+        }
+
+        function stopAllTts() {
+            ttsRequestId++;
+            ttsActive = false;
+            try {
+                if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            } catch (_) {}
+            const icon = document.getElementById('ttsIcon');
+            const wave = document.getElementById('ttsWave');
+            if (icon) icon.classList.remove('hidden');
+            if (wave) { wave.classList.add('hidden'); wave.classList.remove('flex'); }
+        }
+
+        function speakTextSmart(text, forceLang = null) {
+            const clean = String(text || '').trim();
+            if (!clean) return;
+            if (!('speechSynthesis' in window)) {
+                showToast('Perangkat ini tidak mendukung Text-to-Speech browser.', true);
+                return;
+            }
+
+            stopAllTts();
+            const myReq = ++ttsRequestId;
+            ttsActive = true;
+
+            const icon = document.getElementById('ttsIcon');
+            const wave = document.getElementById('ttsWave');
+            if (icon) icon.classList.add('hidden');
+            if (wave) { wave.classList.remove('hidden'); wave.classList.add('flex'); }
+
+            const segments = clean.split(/([\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]+(?:[\s\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF،؛؟.!()0-9]*[\u0600-\u06FF])?)/g)
+                .map(s => s.trim())
+                .filter(Boolean);
+
+            let idx = 0;
+            const playNext = () => {
+                if (myReq !== ttsRequestId || idx >= segments.length) {
+                    if (myReq === ttsRequestId) stopAllTts();
+                    return;
+                }
+                const part = segments[idx++];
+                const lang = forceLang || detectTextLang(part);
+                const utter = new SpeechSynthesisUtterance(part);
+                utter.lang = lang === 'ar' ? 'ar-SA' : lang === 'en' ? 'en-US' : 'id-ID';
+                utter.rate = state.ttsRate || 1;
+                utter.pitch = state.ttsPitch || 1;
+                const voice = pickBestVoiceForLang(lang);
+                if (voice) utter.voice = voice;
+
+                utter.onend = () => playNext();
+                utter.onerror = () => playNext();
+                window.speechSynthesis.speak(utter);
+            };
+            playNext();
+        }
+
+        document.getElementById('testTtsVoiceBtn')?.addEventListener('click', () => {
+            speakTextSmart('Halo, ini adalah tes suara bahasa Indonesia.', 'id');
+        });
+        document.getElementById('testTtsArabicBtn')?.addEventListener('click', () => {
+            speakTextSmart('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', 'ar');
+        });
+        document.getElementById('testTtsEnglishBtn')?.addEventListener('click', () => {
+            speakTextSmart('Hello, this is a test of the English text to speech voice.', 'en');
+        });
+        document.getElementById('ttsSpeakBtn')?.addEventListener('click', () => {
+            if (ttsActive) { stopAllTts(); return; }
+            const txt = state.lastTranslatedText || state.pageTextCache.get(state.currentPage) || '';
+            if (!txt) return showToast('Belum ada teks untuk dibacakan.', true);
+            speakTextSmart(txt);
+        });
+        document.getElementById('backToLibraryBtn')?.addEventListener('click', () => {
+            stopAllTts();
+            readingTracker.stopAndAutoSave('Keluar dari buku');
+            document.getElementById('readerView').classList.add('hidden');
+            document.getElementById('libraryView').classList.remove('hidden');
+            renderBooksShelf();
+        });
+
     </script>
 </body>
 </html>
