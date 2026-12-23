@@ -763,11 +763,11 @@
 
             <div class="flex-1 overflow-y-auto px-4 py-3 space-y-3">
                 <div class="grid grid-cols-2 gap-2">
-                    <label class="cursor-pointer flex flex-col items-center justify-center gap-1 py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold active:scale-95 transition">
+                    <button id="scanCameraBtn" type="button" class="flex flex-col items-center justify-center gap-1 py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold active:scale-95 transition">
                         <i data-lucide="camera" class="w-5 h-5"></i>
                         <span>Ambil Foto</span>
-                        <input type="file" id="scanCameraInput" accept="image/*" capture="environment" class="hidden">
-                    </label>
+                    </button>
+                    <input type="file" id="scanCameraInput" accept="image/*" capture="environment" class="hidden">
                     <label class="cursor-pointer flex flex-col items-center justify-center gap-1 py-3 rounded-2xl app-subtle border text-main text-xs font-bold active:scale-95 transition">
                         <i data-lucide="image" class="w-5 h-5 text-teal-600"></i>
                         <span>Pilih dari Galeri</span>
@@ -3238,6 +3238,55 @@
         }
         scanEnsureCollection(SCAN_COLLECTION);
 
+        function scanGetNativeCamera() {
+            try {
+                const cap = window.Capacitor;
+                if (cap && cap.Plugins && cap.Plugins.Camera) return cap.Plugins.Camera;
+            } catch (_) {}
+            return null;
+        }
+
+        function scanDataUrlToBlob(dataUrl) {
+            const [head, b64] = String(dataUrl).split(',');
+            const mime = (head.match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
+            const bin = atob(b64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            return new Blob([bytes], { type: mime });
+        }
+
+        // Buka kamera native APK, lalu tambahkan hasilnya sebagai halaman
+        async function scanTakeNativePhoto() {
+            const cam = scanGetNativeCamera();
+            if (!cam) return false;
+            try {
+                if (cam.requestPermissions) await cam.requestPermissions({ permissions: ['camera'] });
+                const photo = await cam.getPhoto({
+                    quality: 90,
+                    resultType: 'dataUrl',
+                    source: 'CAMERA',
+                    direction: 'REAR',
+                    correctOrientation: true,
+                    saveToGallery: false,
+                    allowEditing: false
+                });
+                if (!photo || !photo.dataUrl) return true;
+                setScanBusy(true, 'Memproses foto…');
+                const enhance = document.getElementById('scanEnhanceCheck').checked;
+                const page = await scanPrepPage(scanDataUrlToBlob(photo.dataUrl), enhance);
+                scanState.pages.push({ id: 'pg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), ...page });
+                setScanBusy(false);
+                renderScanPages();
+                showToast('Halaman ditambahkan. Ambil lagi atau simpan.');
+            } catch (err) {
+                setScanBusy(false);
+                const msg = String(err && (err.message || err) || '');
+                if (/cancel/i.test(msg)) return true; // pengguna menutup kamera
+                showToast('Kamera tidak bisa dibuka: ' + msg + '. Periksa izin kamera di pengaturan HP.', true);
+            }
+            return true;
+        }
+
         function scanLoadImage(file) {
             return new Promise((resolve, reject) => {
                 const url = URL.createObjectURL(file);
@@ -3444,6 +3493,14 @@
             renderScanPages();
         });
         document.getElementById('scanSaveBtn').addEventListener('click', saveScanAsBook);
+        document.getElementById('scanCameraBtn').addEventListener('click', async () => {
+            if (scanState.busy) return;
+            if (isRunningNativeApp() && scanGetNativeCamera()) {
+                await scanTakeNativePhoto();
+            } else {
+                document.getElementById('scanCameraInput').click();
+            }
+        });
 
         document.getElementById('multiPdfUploadInput').addEventListener('change', (e) => {
             if (e.target.files?.length) handlePdfFilesImport(e.target.files);

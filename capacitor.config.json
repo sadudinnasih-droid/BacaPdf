@@ -1,12 +1,8 @@
 {
-  "appId": "id.bacapdf.app",
+  "appId": "com.bacapdf.app",
   "appName": "BacaPDF",
   "webDir": "www",
   "server": {
     "androidScheme": "https"
-  },
-  "android": {
-    "allowMixedContent": false,
-    "backgroundColor": "#0f4c5c"
   }
 }

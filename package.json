@@ -1,17 +1,12 @@
 {
-  "name": "bacapdf-app",
+  "name": "bacapdf",
   "version": "1.0.0",
   "private": true,
-  "description": "BacaPDF & Terjemah - dibungkus Capacitor menjadi APK Android",
-  "scripts": {
-    "sync": "cap sync android",
-    "open": "cap open android"
-  },
+  "description": "BacaPDF - pembaca PDF/EPUB/TXT dengan scan kitab, dibungkus Capacitor",
   "dependencies": {
     "@capacitor/android": "^6.1.2",
-    "@capacitor/core": "^6.1.2"
-  },
-  "devDependencies": {
+    "@capacitor/camera": "^6.0.2",
+    "@capacitor/core": "^6.1.2",
     "@capacitor/cli": "^6.1.2"
   }
 }
