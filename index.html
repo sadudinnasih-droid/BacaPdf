@@ -657,6 +657,11 @@
                     <input type="file" id="multiPdfUploadInput" accept="application/pdf,application/epub+zip,text/plain,text/markdown,.pdf,.epub,.txt,.md" multiple class="hidden">
                 </label>
 
+                <button id="openScanBtn" title="Scan Kitab / Buku ke PDF" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold transition active:scale-95">
+                    <i data-lucide="camera" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Scan Kitab</span>
+                </button>
+
                 <!-- Tombol Layar Penuh (Sembunyikan/Tampilkan Tombol Bawah) -->
                 <button id="libraryFullscreenBtn" type="button" title="Layar Penuh (Sembunyikan Tombol Bawah)" class="p-2 rounded-full hover:bg-white/10 transition active:scale-95">
                     <i id="libraryFullscreenIcon" data-lucide="maximize" class="w-4 h-4 sm:w-5 sm:h-5"></i>
@@ -741,6 +746,60 @@
     <!-- =======================================================================
          VIEW 2: RUANG BACA PDF PROFESIONAL ("READER")
          ======================================================================= -->
+    <!-- =======================================================================
+         MODAL SCAN KITAB / BUKU (foto halaman → PDF → Rak Buku)
+         ======================================================================= -->
+    <div id="scanModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="app-card border w-full sm:max-w-lg max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden">
+            <div class="flex items-start justify-between gap-3 px-4 pt-4 pb-3 border-b">
+                <div>
+                    <h3 class="text-sm font-extrabold text-main">Scan Kitab / Buku</h3>
+                    <p class="text-[11px] text-sub">Foto satu halaman atau lebih, lalu simpan sebagai PDF ke rak.</p>
+                </div>
+                <button id="closeScanModalBtn" class="p-1.5 rounded-full hover:bg-black/5 text-sub">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+                <div class="grid grid-cols-2 gap-2">
+                    <label class="cursor-pointer flex flex-col items-center justify-center gap-1 py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold active:scale-95 transition">
+                        <i data-lucide="camera" class="w-5 h-5"></i>
+                        <span>Ambil Foto</span>
+                        <input type="file" id="scanCameraInput" accept="image/*" capture="environment" class="hidden">
+                    </label>
+                    <label class="cursor-pointer flex flex-col items-center justify-center gap-1 py-3 rounded-2xl app-subtle border text-main text-xs font-bold active:scale-95 transition">
+                        <i data-lucide="image" class="w-5 h-5 text-teal-600"></i>
+                        <span>Pilih dari Galeri</span>
+                        <input type="file" id="scanGalleryInput" accept="image/*" multiple class="hidden">
+                    </label>
+                </div>
+
+                <div class="flex items-center justify-between text-[11px] text-sub">
+                    <span>Halaman: <strong id="scanPageCount" class="text-main">0</strong></span>
+                    <button id="scanClearBtn" class="font-bold text-rose-500 hover:underline disabled:opacity-40">Kosongkan</button>
+                </div>
+
+                <div id="scanPagesGrid" class="grid grid-cols-3 sm:grid-cols-4 gap-2"></div>
+                <p id="scanEmptyHint" class="text-xs text-dim text-center py-6">Belum ada halaman. Ambil foto atau pilih dari galeri.</p>
+
+                <div class="space-y-2 pt-1">
+                    <label class="block text-[11px] font-bold text-sub">Judul buku / kitab</label>
+                    <input type="text" id="scanTitleInput" placeholder="Contoh: Kitab Tauhid, bab 1" class="w-full px-3 py-2 rounded-xl app-subtle border text-xs text-main">
+                    <label class="block text-[11px] font-bold text-sub">Simpan ke folder</label>
+                    <select id="scanCollectionSelect" class="w-full px-3 py-2 rounded-xl app-subtle border text-xs text-main"></select>
+                    <label class="flex items-center gap-2 text-[11px] text-sub"><input type="checkbox" id="scanEnhanceCheck" checked> Perjelas teks (hitam-putih)</label>
+                    <label class="flex items-center gap-2 text-[11px] text-sub"><input type="checkbox" id="scanDownloadCheck"> Juga unduh file PDF ke perangkat</label>
+                </div>
+            </div>
+
+            <div class="px-4 pt-3 border-t space-y-2" style="padding-bottom: calc(1rem + var(--safe-bottom));">
+                <p id="scanStatus" class="text-[11px] text-teal-600 font-semibold text-center min-h-[1rem]"></p>
+                <button id="scanSaveBtn" disabled class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold transition active:scale-95 disabled:opacity-50">Simpan sebagai PDF</button>
+            </div>
+        </div>
+    </div>
+
     <div id="readerView" class="hidden flex-1 flex flex-col overflow-hidden">
         
         <!-- HEADER RUANG BACA -->
@@ -3162,6 +3221,229 @@
             renderCollectionFilters();
             renderBooksShelf();
         }
+
+        // =====================================================================
+        // 4c. SCAN KITAB / BUKU → PDF → RAK BUKU (folder "Scan Buku")
+        // =====================================================================
+        const SCAN_COLLECTION = 'Scan Buku';
+        const SCAN_MAX_SIDE = 1800;
+        const SCAN_JPEG_QUALITY = 0.85;
+        const scanState = { pages: [], busy: false };
+
+        function scanEnsureCollection(name) {
+            if (!state.collections.includes(name)) {
+                state.collections.push(name);
+                localStorage.setItem('bacapdf_collections', JSON.stringify(state.collections));
+            }
+        }
+        scanEnsureCollection(SCAN_COLLECTION);
+
+        function scanLoadImage(file) {
+            return new Promise((resolve, reject) => {
+                const url = URL.createObjectURL(file);
+                const img = new Image();
+                img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+                img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('foto tidak bisa dibaca')); };
+                img.src = url;
+            });
+        }
+
+        // Perkecil foto agar PDF tetap ringan, dan opsional dibuat hitam-putih agar teks lebih tajam
+        async function scanPrepPage(file, enhance) {
+            const img = await scanLoadImage(file);
+            const srcW = img.naturalWidth, srcH = img.naturalHeight;
+            if (!srcW || !srcH) throw new Error('ukuran foto tidak valid');
+            const scale = Math.min(1, SCAN_MAX_SIDE / Math.max(srcW, srcH));
+            const w = Math.round(srcW * scale), h = Math.round(srcH * scale);
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            if (enhance && 'filter' in ctx) ctx.filter = 'grayscale(1) contrast(1.25) brightness(1.05)';
+            ctx.drawImage(img, 0, 0, w, h);
+            return { dataUrl: canvas.toDataURL('image/jpeg', SCAN_JPEG_QUALITY), width: w, height: h };
+        }
+
+        function renderScanPages() {
+            const grid = document.getElementById('scanPagesGrid');
+            grid.innerHTML = scanState.pages.map((p, i) => `
+                <div class="relative rounded-xl overflow-hidden border border-slate-300/60 bg-white">
+                    <img src="${p.dataUrl}" alt="Halaman ${i + 1}" class="w-full h-28 object-cover">
+                    <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-bold">${i + 1}</span>
+                    <div class="absolute bottom-1 right-1 flex gap-1">
+                        <button data-scan-op="prev" data-idx="${i}" title="Geser ke kiri" class="p-1 rounded bg-black/60 text-white disabled:opacity-30" ${i === 0 ? 'disabled' : ''}><i data-lucide="chevron-left" class="w-3 h-3"></i></button>
+                        <button data-scan-op="next" data-idx="${i}" title="Geser ke kanan" class="p-1 rounded bg-black/60 text-white disabled:opacity-30" ${i === scanState.pages.length - 1 ? 'disabled' : ''}><i data-lucide="chevron-right" class="w-3 h-3"></i></button>
+                        <button data-scan-op="del" data-idx="${i}" title="Hapus halaman" class="p-1 rounded bg-rose-600/90 text-white"><i data-lucide="trash-2" class="w-3 h-3"></i></button>
+                    </div>
+                </div>
+            `).join('');
+            lucide.createIcons();
+            updateScanControls();
+        }
+
+        function updateScanControls() {
+            const n = scanState.pages.length;
+            document.getElementById('scanPageCount').textContent = n;
+            document.getElementById('scanEmptyHint').classList.toggle('hidden', n > 0);
+            document.getElementById('scanSaveBtn').disabled = scanState.busy || n === 0;
+            document.getElementById('scanClearBtn').disabled = scanState.busy || n === 0;
+        }
+
+        function setScanBusy(on, msg = '') {
+            scanState.busy = on;
+            document.getElementById('scanStatus').textContent = on ? msg : '';
+            updateScanControls();
+        }
+
+        async function addScanFiles(fileList) {
+            const files = Array.from(fileList || []).filter(f =>
+                f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|gif|bmp)$/i.test(f.name));
+            if (!files.length) return showToast('Pilih file foto (JPG/PNG).', true);
+            const enhance = document.getElementById('scanEnhanceCheck').checked;
+            setScanBusy(true, `Memproses ${files.length} foto…`);
+            let failed = 0;
+            for (const f of files) {
+                try {
+                    const page = await scanPrepPage(f, enhance);
+                    scanState.pages.push({ id: 'pg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), ...page });
+                } catch (err) {
+                    failed++;
+                    console.error(err);
+                }
+            }
+            setScanBusy(false);
+            renderScanPages();
+            if (failed) showToast(`${failed} foto gagal diproses (format tidak didukung perangkat).`, true);
+        }
+
+        // Satu halaman = satu halaman PDF, ukuran lebar A4 dengan tinggi mengikuti foto
+        function scanBuildPdf(pages) {
+            const { jsPDF } = window.jspdf;
+            const PAGE_W = 595;
+            let doc = null;
+            pages.forEach((p, i) => {
+                const pw = PAGE_W;
+                const ph = Math.round(PAGE_W * p.height / p.width);
+                const orient = pw > ph ? 'landscape' : 'portrait';
+                if (i === 0) doc = new jsPDF({ unit: 'pt', format: [pw, ph], orientation: orient, compress: true });
+                else doc.addPage([pw, ph], orient);
+                doc.addImage(p.dataUrl, 'JPEG', 0, 0, pw, ph, undefined, 'FAST');
+            });
+            return doc;
+        }
+
+        function scanDownloadBlob(blob, filename) {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        }
+
+        function scanSafeFileName(s) {
+            return String(s).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120) || 'scan';
+        }
+
+        async function saveScanAsBook() {
+            if (scanState.busy || !scanState.pages.length) return;
+            const rawTitle = document.getElementById('scanTitleInput').value.trim();
+            const dateLabel = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+            const title = rawTitle || `Scan Buku ${dateLabel}`;
+            const collection = document.getElementById('scanCollectionSelect').value || SCAN_COLLECTION;
+
+            setScanBusy(true, 'Membuat PDF…');
+            try {
+                const doc = scanBuildPdf(scanState.pages);
+                doc.setProperties({ title });
+                const buf = doc.output('arraybuffer');
+                const blob = new Blob([buf], { type: 'application/pdf' });
+
+                setScanBusy(true, 'Menyimpan ke rak…');
+                const meta = await extractPdfMetadataAndThumb(buf);
+                const newBook = {
+                    id: 'book-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+                    title,
+                    format: 'pdf',
+                    sizeBytes: buf.byteLength,
+                    totalPages: meta.numPages,
+                    currentPage: 1,
+                    thumbUrl: meta.thumbUrl,
+                    status: 'reading',
+                    favorite: false,
+                    collection,
+                    direction: isArabicText(title) ? 'rtl' : 'ltr',
+                    bookmarks: [],
+                    updatedAt: Date.now(),
+                    pdfData: buf
+                };
+                await LibraryDB.saveBook(newBook);
+                state.books.unshift(newBook);
+                scanEnsureCollection(collection);
+
+                if (document.getElementById('scanDownloadCheck').checked) {
+                    scanDownloadBlob(blob, `${scanSafeFileName(title)}.pdf`);
+                }
+
+                scanState.pages = [];
+                renderScanPages();
+                closeScanModal();
+                renderCollectionFilters();
+                renderBooksShelf();
+                showToast(`"${title}" disimpan ke folder ${collection}.`);
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal menyimpan PDF: ' + err.message, true);
+            } finally {
+                setScanBusy(false);
+            }
+        }
+
+        function openScanModal() {
+            const sel = document.getElementById('scanCollectionSelect');
+            sel.innerHTML = state.collections.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+            sel.value = SCAN_COLLECTION;
+            document.getElementById('scanModal').classList.remove('hidden');
+            lucide.createIcons();
+            updateScanControls();
+        }
+
+        function closeScanModal() {
+            document.getElementById('scanModal').classList.add('hidden');
+        }
+
+        document.getElementById('openScanBtn').addEventListener('click', openScanModal);
+        document.getElementById('closeScanModalBtn').addEventListener('click', closeScanModal);
+        document.getElementById('scanModal').addEventListener('click', (e) => {
+            if (e.target.id === 'scanModal' && !scanState.busy) closeScanModal();
+        });
+        document.getElementById('scanCameraInput').addEventListener('change', (e) => {
+            if (e.target.files?.length) addScanFiles(e.target.files);
+            e.target.value = '';
+        });
+        document.getElementById('scanGalleryInput').addEventListener('change', (e) => {
+            if (e.target.files?.length) addScanFiles(e.target.files);
+            e.target.value = '';
+        });
+        document.getElementById('scanPagesGrid').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-scan-op]');
+            if (!btn || scanState.busy) return;
+            const i = Number(btn.dataset.idx);
+            const op = btn.dataset.scanOp;
+            const pages = scanState.pages;
+            if (op === 'del') pages.splice(i, 1);
+            else if (op === 'prev' && i > 0) [pages[i - 1], pages[i]] = [pages[i], pages[i - 1]];
+            else if (op === 'next' && i < pages.length - 1) [pages[i + 1], pages[i]] = [pages[i], pages[i + 1]];
+            renderScanPages();
+        });
+        document.getElementById('scanClearBtn').addEventListener('click', () => {
+            scanState.pages = [];
+            renderScanPages();
+        });
+        document.getElementById('scanSaveBtn').addEventListener('click', saveScanAsBook);
 
         document.getElementById('multiPdfUploadInput').addEventListener('change', (e) => {
             if (e.target.files?.length) handlePdfFilesImport(e.target.files);
