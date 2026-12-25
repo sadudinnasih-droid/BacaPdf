@@ -185,19 +185,23 @@
             .apk-label-compact { display: none; }
         }
 
+        /* Tombol mode aktif di bilah font (Hanya OCR & Bandingkan) */
+        #ocrOnlyToggleBtn[data-active="true"], #toggleCompareBtn[data-active="true"] {
+            background-color: var(--accent) !important;
+            border-color: var(--accent) !important;
+            color: #ffffff !important;
+        }
+
         /* Baris aksi kartu hasil terjemahan selalu rapi 1 baris sejajar */
         .result-action-row {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             gap: 0.375rem;
             align-items: center;
         }
         @media (max-width: 345px) {
             .result-action-row {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
-            }
-            .result-action-row #flagResultBtn {
-                grid-column: 1 / -1;
             }
         }
 
@@ -283,7 +287,8 @@
             max-width: none !important;
             height: 100% !important;
             max-height: none !important;
-            padding-top: var(--safe-top) !important;
+            /* Header & bilah font naik sampai paling atas layar (boleh menabrak status bar / lubang kamera) */
+            padding-top: 0 !important;
             padding-left: var(--safe-left) !important;
             padding-right: var(--safe-right) !important;
             z-index: 60 !important;
@@ -763,11 +768,11 @@
 
             <div class="flex-1 overflow-y-auto px-4 py-3 space-y-3">
                 <div class="grid grid-cols-2 gap-2">
-                    <button id="scanCameraBtn" type="button" class="flex flex-col items-center justify-center gap-1 py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold active:scale-95 transition">
+                    <label class="cursor-pointer flex flex-col items-center justify-center gap-1 py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold active:scale-95 transition">
                         <i data-lucide="camera" class="w-5 h-5"></i>
                         <span>Ambil Foto</span>
-                    </button>
-                    <input type="file" id="scanCameraInput" accept="image/*" capture="environment" class="hidden">
+                        <input type="file" id="scanCameraInput" accept="image/*" capture="environment" class="hidden">
+                    </label>
                     <label class="cursor-pointer flex flex-col items-center justify-center gap-1 py-3 rounded-2xl app-subtle border text-main text-xs font-bold active:scale-95 transition">
                         <i data-lucide="image" class="w-5 h-5 text-teal-600"></i>
                         <span>Pilih dari Galeri</span>
@@ -1061,8 +1066,8 @@
 
                     <div class="flex items-center gap-1.5 shrink-0">
                         <button id="toggleControlsBtn" title="Sembunyikan / Tampilkan Menu Kontrol" class="h-8 px-2.5 rounded-xl app-subtle border hover:border-teal-500 inline-flex items-center gap-1.5 text-[11px] font-bold text-main whitespace-nowrap transition active:scale-95">
-                            <i id="toggleControlsIcon" data-lucide="chevron-up" class="w-3.5 h-3.5 text-teal-600"></i>
-                            <span id="toggleControlsLabel">Sembunyikan</span>
+                            <i id="toggleControlsIcon" data-lucide="chevron-down" class="w-3.5 h-3.5 text-teal-600"></i>
+                            <span id="toggleControlsLabel">Tampilkan</span>
                         </button>
 
                         <button id="toggleFullscreenPanelBtn" title="Tampilkan Full Layar" class="h-8 px-2.5 rounded-xl app-subtle border hover:border-teal-500 inline-flex items-center gap-1.5 text-[11px] font-bold text-main transition active:scale-95">
@@ -1077,7 +1082,7 @@
                 </div>
 
                 <!-- BLOK KONTROL UTAMA YANG DAPAT DISEMBUNYIKAN -->
-                <div id="collapsiblePanelControls" class="border-b border-inherit shrink-0 transition-all">
+                <div id="collapsiblePanelControls" class="hidden border-b border-inherit shrink-0 transition-all">
                     <!-- Segmented Tab Control: Terjemah & AI | Waktu & Jadwal -->
                     <div class="px-3.5 pt-2.5 pb-2">
                         <div class="app-subtle border rounded-2xl p-1 grid grid-cols-2 gap-1">
@@ -1158,27 +1163,21 @@
                         </div>
 
                         <!-- Baris 2 Kolom Seimbang: Auto-Terjemah Seleksi & Mode Bandingkan -->
-                        <div class="grid grid-cols-2 gap-2">
+                        <div class="grid grid-cols-1 gap-2">
                             <label class="h-9 px-2.5 rounded-xl app-subtle border flex items-center justify-between gap-1.5 cursor-pointer">
                                 <span class="text-[11px] font-semibold text-sub truncate">Auto-Terjemah</span>
                                 <input type="checkbox" id="autoTranslateToggle" class="sr-only peer" checked>
                                 <div class="relative w-8 h-[18px] bg-slate-300 rounded-full peer peer-checked:bg-teal-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5 shrink-0"></div>
                             </label>
-
-                            <button id="toggleCompareBtn" class="h-9 px-2.5 rounded-xl app-subtle border hover:border-teal-500 flex items-center justify-center gap-1.5 text-[11px] font-bold text-sub hover:text-main transition">
-                                <i data-lucide="columns-2" class="w-3.5 h-3.5 shrink-0"></i>
-                                <span class="truncate">Bandingkan</span>
-                            </button>
                         </div>
                     </div>
                 </div>
 
                 <!-- BILAH TIPOGRAFI BACA: 10 FONT PILIHAN + RATA TEKS (KIRI/TENGAH/KANAN/JUSTIFY) + UKURAN -->
                 <div id="typographyToolbar" class="px-3 py-2 border-b border-inherit flex flex-nowrap items-center justify-between gap-1.5 shrink-0">
-                    <!-- Pemilih 10 Font Terbaik untuk Membaca -->
+                    <!-- Bilah font: Font | Terjemah Ulang | Hanya OCR | Bandingkan -->
                     <div class="flex items-center gap-1 min-w-0 flex-1">
-                        <i data-lucide="type" class="w-3.5 h-3.5 text-teal-600 shrink-0"></i>
-                        <select id="readingFontSelect" title="Pilih Font Baca" class="w-full min-w-0 max-w-[185px] h-8 app-card border rounded-xl px-2 text-[11px] font-bold text-main truncate focus:outline-none focus:ring-2 focus:ring-teal-500">
+                        <select id="readingFontSelect" title="Pilih Font Baca" class="flex-1 min-w-0 w-0 h-7 app-card border rounded-lg px-1 text-[10.5px] font-bold text-main truncate focus:outline-none focus:ring-2 focus:ring-teal-500">
                             <option value="'Literata', Georgia, serif" style="font-family: 'Literata', serif;">Literata (Buku Digital)</option>
                             <option value="'Merriweather', Georgia, serif" style="font-family: 'Merriweather', serif;">Merriweather (Editorial)</option>
                             <option value="'Lora', Georgia, serif" style="font-family: 'Lora', serif;">Lora (Sastra Modern)</option>
@@ -1190,6 +1189,15 @@
                             <option value="'Atkinson Hyperlegible', sans-serif" style="font-family: 'Atkinson Hyperlegible', sans-serif;">Atkinson Hyperlegible (Jelas)</option>
                             <option value="'Amiri', serif" style="font-family: 'Amiri', serif;">Amiri (Kaligrafi Arab & Teks)</option>
                         </select>
+                        <button id="refreshTranslateBtn" type="button" title="Terjemahkan ulang teks asli tanpa memindai ulang OCR" aria-label="Terjemah Ulang" class="w-[26px] h-7 shrink-0 rounded-lg app-card border hover:border-teal-500 inline-flex items-center justify-center transition active:scale-95 disabled:opacity-40 disabled:pointer-events-none">
+                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-sky-600"></i>
+                        </button>
+                        <button id="ocrOnlyToggleBtn" type="button" title="Hanya tampilkan teks OCR (tanpa terjemahan)" aria-label="Hanya tampilkan OCR" class="w-[26px] h-7 shrink-0 rounded-lg app-card border hover:border-teal-500 inline-flex items-center justify-center transition active:scale-95 disabled:opacity-40 disabled:pointer-events-none">
+                            <i data-lucide="file-text" class="w-3.5 h-3.5 text-teal-600"></i>
+                        </button>
+                        <button id="toggleCompareBtn" type="button" title="Mode Bandingkan" aria-label="Bandingkan" class="w-[26px] h-7 shrink-0 rounded-lg app-card border hover:border-teal-500 inline-flex items-center justify-center transition active:scale-95 disabled:opacity-40 disabled:pointer-events-none text-sub hover:text-main">
+                            <i data-lucide="columns-2" class="w-3.5 h-3.5"></i>
+                        </button>
                     </div>
 
                     <!-- Segmen 4 Perataan Teks: Kiri, Tengah, Kanan, Justify -->
@@ -1278,11 +1286,6 @@
                                             <span class="apk-label-full">Refresh OCR</span>
                                             <span class="apk-label-compact">Ulang OCR</span>
                                         </button>
-                                        <button id="refreshTranslateBtn" type="button" title="Terjemahkan ulang teks asli tanpa memindai ulang OCR" class="h-8 w-full inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 rounded-lg app-subtle border hover:border-teal-500 disabled:opacity-40 disabled:pointer-events-none text-[10.5px] sm:text-[11px] font-bold text-main whitespace-nowrap transition active:scale-95">
-                                            <i data-lucide="refresh-cw" class="w-3 h-3 text-sky-600 shrink-0"></i>
-                                            <span class="apk-label-full">Refresh Terjemah</span>
-                                            <span class="apk-label-compact">Terjemah Ulang</span>
-                                        </button>
                                         <button id="flagResultBtn" type="button" title="Tandai hasil OCR atau terjemahan yang kurang tepat" class="h-8 inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 rounded-lg app-subtle border hover:border-rose-400 text-[10.5px] sm:text-[11px] font-bold text-sub hover:text-rose-600 whitespace-nowrap transition active:scale-95">
                                             <i id="flagResultIcon" data-lucide="flag" class="w-3 h-3 shrink-0"></i>
                                             <span id="flagResultLabel">Tandai</span>
@@ -1313,6 +1316,7 @@
 
                                 <div id="cleanResultView" class="reading-typography-target text-main space-y-3.5"></div>
                                 <div id="compareResultView" class="hidden space-y-3.5"></div>
+                                <div id="ocrOnlyResultView" class="hidden space-y-3.5"></div>
                             </div>
                         </div>
                     </div>
@@ -2426,7 +2430,8 @@
             pageTextCache: new Map(),
             isCropMode: false,
             isCompareMode: false,
-            isControlsCollapsed: false,
+            isOcrOnlyMode: false,
+            isControlsCollapsed: true,
             isPanelFullscreen: false,
             isAppFullscreen: false,
             enteredFsViaPanel: false,
@@ -3238,55 +3243,6 @@
         }
         scanEnsureCollection(SCAN_COLLECTION);
 
-        function scanGetNativeCamera() {
-            try {
-                const cap = window.Capacitor;
-                if (cap && cap.Plugins && cap.Plugins.Camera) return cap.Plugins.Camera;
-            } catch (_) {}
-            return null;
-        }
-
-        function scanDataUrlToBlob(dataUrl) {
-            const [head, b64] = String(dataUrl).split(',');
-            const mime = (head.match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
-            const bin = atob(b64);
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            return new Blob([bytes], { type: mime });
-        }
-
-        // Buka kamera native APK, lalu tambahkan hasilnya sebagai halaman
-        async function scanTakeNativePhoto() {
-            const cam = scanGetNativeCamera();
-            if (!cam) return false;
-            try {
-                if (cam.requestPermissions) await cam.requestPermissions({ permissions: ['camera'] });
-                const photo = await cam.getPhoto({
-                    quality: 90,
-                    resultType: 'dataUrl',
-                    source: 'CAMERA',
-                    direction: 'REAR',
-                    correctOrientation: true,
-                    saveToGallery: false,
-                    allowEditing: false
-                });
-                if (!photo || !photo.dataUrl) return true;
-                setScanBusy(true, 'Memproses foto…');
-                const enhance = document.getElementById('scanEnhanceCheck').checked;
-                const page = await scanPrepPage(scanDataUrlToBlob(photo.dataUrl), enhance);
-                scanState.pages.push({ id: 'pg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), ...page });
-                setScanBusy(false);
-                renderScanPages();
-                showToast('Halaman ditambahkan. Ambil lagi atau simpan.');
-            } catch (err) {
-                setScanBusy(false);
-                const msg = String(err && (err.message || err) || '');
-                if (/cancel/i.test(msg)) return true; // pengguna menutup kamera
-                showToast('Kamera tidak bisa dibuka: ' + msg + '. Periksa izin kamera di pengaturan HP.', true);
-            }
-            return true;
-        }
-
         function scanLoadImage(file) {
             return new Promise((resolve, reject) => {
                 const url = URL.createObjectURL(file);
@@ -3493,14 +3449,6 @@
             renderScanPages();
         });
         document.getElementById('scanSaveBtn').addEventListener('click', saveScanAsBook);
-        document.getElementById('scanCameraBtn').addEventListener('click', async () => {
-            if (scanState.busy) return;
-            if (isRunningNativeApp() && scanGetNativeCamera()) {
-                await scanTakeNativePhoto();
-            } else {
-                document.getElementById('scanCameraInput').click();
-            }
-        });
 
         document.getElementById('multiPdfUploadInput').addEventListener('change', (e) => {
             if (e.target.files?.length) handlePdfFilesImport(e.target.files);
@@ -5342,6 +5290,16 @@
             }
         }
 
+        function applyResultViewMode() {
+            const ocrOnly = !!state.isOcrOnlyMode;
+            const cmp = !!state.isCompareMode && !ocrOnly;
+            document.getElementById('cleanResultView').classList.toggle('hidden', ocrOnly || cmp);
+            document.getElementById('compareResultView').classList.toggle('hidden', ocrOnly || !cmp);
+            document.getElementById('ocrOnlyResultView').classList.toggle('hidden', !ocrOnly);
+            document.getElementById('ocrOnlyToggleBtn')?.setAttribute('data-active', ocrOnly ? 'true' : 'false');
+            document.getElementById('toggleCompareBtn')?.setAttribute('data-active', cmp ? 'true' : 'false');
+        }
+
         function showTranslationOutput(original, translated, badgeText, previewImg = null, modelUsed = null, options = {}) {
             state.lastOriginalText = original;
             state.lastTranslatedText = translated;
@@ -5400,9 +5358,11 @@
                 }
             }
             document.getElementById('compareResultView').innerHTML = compareHtml;
+            document.getElementById('ocrOnlyResultView').innerHTML = origParas
+                .map(o => `<p dir="${isArabicText(o) ? 'rtl' : 'ltr'}" class="reading-typography-target text-main">${escapeHtml(o)}</p>`)
+                .join('');
 
-            document.getElementById('cleanResultView').classList.toggle('hidden', state.isCompareMode);
-            document.getElementById('compareResultView').classList.toggle('hidden', !state.isCompareMode);
+            applyResultViewMode();
             updateFlagUiState(state.lastResultPage);
             lucide.createIcons();
 
@@ -7883,10 +7843,16 @@ ${numbered}`
             }
         });
 
+        document.getElementById('ocrOnlyToggleBtn').addEventListener('click', () => {
+            state.isOcrOnlyMode = !state.isOcrOnlyMode;
+            if (state.isOcrOnlyMode) state.isCompareMode = false;
+            applyResultViewMode();
+        });
+
         document.getElementById('toggleCompareBtn').addEventListener('click', () => {
             state.isCompareMode = !state.isCompareMode;
-            document.getElementById('cleanResultView').classList.toggle('hidden', state.isCompareMode);
-            document.getElementById('compareResultView').classList.toggle('hidden', !state.isCompareMode);
+            if (state.isCompareMode) state.isOcrOnlyMode = false;
+            applyResultViewMode();
             // Bila TTS sedang membaca hasil terjemahan, pindahkan sorotan ke tampilan
             // yang sedang terlihat (mode bandingkan / normal) pada kata yang sama.
             if (typeof ttsMigrateSessionToActiveView === 'function') {
